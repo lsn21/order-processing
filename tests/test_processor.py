@@ -55,6 +55,15 @@ class OrderProcessorTest(unittest.TestCase):
         self.assertIn("не найден", unknown_sku.note)
         self.assertEqual(processor.catalog.get("KB-01").stock, 5)
 
+    def test_rejects_repeated_sku_when_total_exceeds_stock(self) -> None:
+        processor = OrderProcessor(catalog())
+        order = Order("A-8", "Иванов", [OrderItem("MS-02", 2), OrderItem("MS-02", 1)])
+
+        processor.process(order)
+
+        self.assertIs(order.status, OrderStatus.REJECTED)
+        self.assertEqual(processor.catalog.get("MS-02").stock, 2)
+
     def test_ships_only_paid_order(self) -> None:
         processor = OrderProcessor(catalog())
         paid = Order("A-6", "Иванов", [OrderItem("MS-02", 1)])

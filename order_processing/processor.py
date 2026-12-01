@@ -64,28 +64,34 @@ class OrderProcessor:
         if not order.items:
             return self._reject(order, "в заказе нет позиций")
 
-        total = 0.0
+        needed: dict[str, int] = {}
         for item in order.items:
             if item.quantity <= 0:
                 return self._reject(order, f"некорректное количество для {item.sku}")
             product = self.catalog.get(item.sku)
             if product is None:
                 return self._reject(order, f"товар {item.sku} не найден")
-            if product.stock < item.quantity:
+            needed[item.sku] = needed.get(item.sku, 0) + item.quantity
+            if product.stock < needed[item.sku]:
                 return self._reject(
                     order,
-                    f"недостаточно «{product.name}»: нужно {item.quantity}, на складе {product.stock}",
+                    f"недостаточно «{product.name}»: нужно {needed[item.sku]}, на складе {product.stock}",
                 )
-            total += product.price * item.quantity
+
+        total = 0.0
+        for sku, quantity in needed.items():
+            product = self.catalog.get(sku)
+            assert product is not None
+            total += product.price * quantity
 
         if total >= self.discount_from:
             total *= 1 - self.discount
             order.note = f"скидка {int(self.discount * 100)}%"
 
-        for item in order.items:
-            product = self.catalog.get(item.sku)
+        for sku, quantity in needed.items():
+            product = self.catalog.get(sku)
             assert product is not None
-            product.stock -= item.quantity
+            product.stock -= quantity
 
         order.total = round(total, 2)
         order.status = OrderStatus.PAID

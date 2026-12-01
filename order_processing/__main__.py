@@ -1,16 +1,7 @@
 """Демонстрационный прогон: python -m order_processing"""
 
-from order_processing.processor import Catalog, Order, OrderItem, OrderProcessor, OrderStatus, Product
-
-
-def demo_catalog() -> Catalog:
-    return Catalog(
-        products={
-            "KB-01": Product("KB-01", "Клавиатура", 3200.0, 5),
-            "MS-02": Product("MS-02", "Мышь", 900.0, 2),
-            "HD-03": Product("HD-03", "Наушники", 4500.0, 1),
-        }
-    )
+from order_processing.processor import Order, OrderItem, OrderProcessor, OrderStatus
+from order_processing.samples import demo_catalog
 
 
 def print_order(order: Order) -> None:
