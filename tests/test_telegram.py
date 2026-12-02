@@ -7,7 +7,22 @@ from fastapi.testclient import TestClient
 from order_processing.api import create_app
 from order_processing.samples import demo_catalog
 from order_processing.store import MemoryStore
-from order_processing.telegram_bot import reply_to, webhook_secret
+from order_processing.telegram_bot import clean_token, public_base, reply_to, webhook_secret
+
+
+class TelegramSetupTest(unittest.TestCase):
+    def test_strips_bot_prefix_from_token(self) -> None:
+        self.assertEqual(clean_token("bot12345:secret"), "12345:secret")
+
+    def test_uses_render_host_when_env_is_empty(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RENDER_EXTERNAL_URL", None)
+            os.environ.pop("PUBLIC_URL", None)
+            self.assertEqual(
+                public_base("order-processing-ab12.onrender.com"),
+                "https://order-processing-ab12.onrender.com",
+            )
+            self.assertEqual(public_base("localhost:8000"), "")
 
 
 class TelegramReplyTest(unittest.TestCase):

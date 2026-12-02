@@ -13,7 +13,9 @@ def render_home(
     orders: list[Order],
     message: str = "",
     ok: bool = True,
+    bot_status: str = "",
 ) -> str:
+    bot_line = f"<p class='lead'>Telegram: {escape(bot_status)}</p>" if bot_status else ""
     banner = ""
     if message:
         kind = "ok" if ok else "err"
@@ -134,6 +136,7 @@ def render_home(
   <main>
     <h1>Обработка заказов</h1>
     <p class="lead">Проверка покупателя, резерв товара, скидка от 5&nbsp;000&nbsp;₽ и отгрузка.</p>
+    {bot_line}
     {banner}
     <section>
       <h2>Склад</h2>

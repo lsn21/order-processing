@@ -29,8 +29,54 @@ HELP = """\
 """
 
 
+def clean_token(token: str) -> str:
+    cleaned = token.strip().strip('"').strip("'")
+    if cleaned.lower().startswith("bot") and ":" in cleaned[3:]:
+        cleaned = cleaned[3:]
+    return cleaned
+
+
 def webhook_secret(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()[:32]
+    return hashlib.sha256(clean_token(token).encode()).hexdigest()[:32]
+
+
+def public_base(host: str = "") -> str:
+    configured = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL") or "").strip()
+    if configured:
+        return configured.rstrip("/")
+    hostname = host.split(",")[0].strip().split(":")[0]
+    if hostname.endswith(".onrender.com"):
+        return f"https://{hostname}"
+    return ""
+
+
+def register_webhook(token: str, base: str = "") -> str:
+    token = clean_token(token)
+    if not token:
+        return "токен не задан"
+    base = (base or public_base()).rstrip("/")
+    if not base:
+        return "токен задан, но адрес службы неизвестен"
+    url = f"{base}/telegram/webhook"
+    _api(
+        token,
+        "setWebhook",
+        {
+            "url": url,
+            "secret_token": webhook_secret(token),
+            "allowed_updates": ["message"],
+            "drop_pending_updates": False,
+        },
+    )
+    info = _api(token, "getWebhookInfo", {}).get("result") or {}
+    current = info.get("url") or url
+    error = info.get("last_error_message") or ""
+    log.info("Webhook Telegram зарегистрирован: %s", current)
+    if error and current != url:
+        return f"токен задан, Telegram вернул ошибку: {error}"
+    if error:
+        return f"подключён: {current}. Прошлая ошибка: {error}"
+    return f"подключён: {current}"
 
 
 def reply_to(store: Store, text: str) -> str:
@@ -137,15 +183,25 @@ def _describe(order) -> str:
     return f"Заказ {order.order_id}: {order.status.value}, {order.total:.2f} ₽.{note}"
 
 
-def _api(token: str, method: str, payload: dict) -> None:
+def _api(token: str, method: str, payload: dict) -> dict:
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/{method}",
+        f"https://api.telegram.org/bot{clean_token(token)}/{method}",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
-            response.read()
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Telegram {method} не ответил: {type(exc).__name__}") from None
+            body = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        description = exc.read().decode(errors="replace")
+        try:
+            description = json.loads(description).get("description", description)
+        except json.JSONDecodeError:
+            pass
+        raise RuntimeError(f"Telegram {method}: {str(description)[:300]}") from None
+    except urllib.error.URLError:
+        raise RuntimeError(f"Telegram {method} не ответил") from None
+    if not body.get("ok"):
+        raise RuntimeError(f"Telegram {method}: {str(body.get('description', 'ошибка'))[:300]}")
+    return body

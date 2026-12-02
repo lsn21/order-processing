@@ -13,7 +13,14 @@ from pydantic import BaseModel, Field
 from order_processing.page import render_home
 from order_processing.processor import Order, OrderItem, OrderStatus
 from order_processing.store import DuplicateOrder, OrderNotFound, Store
-from order_processing.telegram_bot import register_webhook, reply_to, send_message, webhook_secret
+from order_processing.telegram_bot import (
+    clean_token,
+    public_base,
+    register_webhook,
+    reply_to,
+    send_message,
+    webhook_secret,
+)
 
 
 class ItemIn(BaseModel):
@@ -48,16 +55,17 @@ def create_app(
     telegram_token: str | None = None,
     telegram_chat_id: str | None = None,
 ) -> FastAPI:
-    token = (telegram_token or "").strip()
+    token = clean_token(telegram_token or "")
     allowed_chat = (telegram_chat_id or "").strip()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if token:
             try:
-                register_webhook(token)
+                status = register_webhook(token)
             except RuntimeError as exc:
-                logging.getLogger(__name__).error("%s", exc)
+                status = str(exc)
+            _remember_bot(_app, status)
         yield
         store.close()
 
@@ -75,12 +83,18 @@ def create_app(
         return {"ok": True}
 
     @app.get("/", response_class=HTMLResponse)
-    def home(msg: str = "", ok: str = "1", current: Store = Depends(get_store)) -> HTMLResponse:
+    def home(
+        request: Request,
+        msg: str = "",
+        ok: str = "1",
+        current: Store = Depends(get_store),
+    ) -> HTMLResponse:
         page = render_home(
             current.list_products(),
             current.list_orders(),
             message=msg,
             ok=ok == "1",
+            bot_status=_bot_status(request),
         )
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
@@ -160,6 +174,27 @@ def create_app(
         return {"ok": True}
 
     return app
+
+
+def _remember_bot(app: FastAPI, status: str) -> None:
+    app.state.telegram_status = status
+    logging.getLogger(__name__).info("Telegram: %s", status)
+
+
+def _bot_status(request: Request) -> str:
+    token = request.app.state.telegram_token
+    if not token:
+        return "токен не задан"
+    base = public_base(request.headers.get("host", ""))
+    cached = getattr(request.app.state, "telegram_status", "")
+    if cached.startswith("подключён:") and base and base in cached:
+        return cached
+    try:
+        status = register_webhook(token, base)
+    except RuntimeError as exc:
+        status = str(exc)
+    _remember_bot(request.app, status)
+    return status
 
 
 def dump_order(order: Order) -> OrderOut:
