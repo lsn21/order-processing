@@ -98,23 +98,22 @@ def reply_to(store: Store, text: str) -> str:
     return HELP
 
 
-def register_webhook(token: str) -> None:
-    base = os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("PUBLIC_URL") or ""
-    base = base.strip().rstrip("/")
-    if not base:
-        log.warning("Нет адреса службы, webhook Telegram не зарегистрирован")
-        return
-    _api(
-        token,
-        "setWebhook",
-        {
-            "url": f"{base}/telegram/webhook",
-            "secret_token": webhook_secret(token),
-            "allowed_updates": ["message"],
-            "drop_pending_updates": True,
-        },
-    )
-    log.info("Webhook Telegram зарегистрирован")
+def is_command(text: str) -> bool:
+    parts = text.strip().split()
+    if not parts:
+        return True
+    command = parts[0].split("@", 1)[0].lower()
+    return command.startswith("/") or command in {
+        "help",
+        "склад",
+        "stock",
+        "заказы",
+        "orders",
+        "заказ",
+        "order",
+        "отгрузить",
+        "ship",
+    }
 
 
 def send_message(token: str, chat_id: int, text: str) -> None:

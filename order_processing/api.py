@@ -10,6 +10,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from order_processing.assistant import answer
+from order_processing.llm import provider_label
 from order_processing.page import render_home
 from order_processing.processor import Order, OrderItem, OrderStatus
 from order_processing.store import DuplicateOrder, OrderNotFound, Store
@@ -17,7 +19,6 @@ from order_processing.telegram_bot import (
     clean_token,
     public_base,
     register_webhook,
-    reply_to,
     send_message,
     webhook_secret,
 )
@@ -54,6 +55,7 @@ def create_app(
     store: Store,
     telegram_token: str | None = None,
     telegram_chat_id: str | None = None,
+    interpreter=None,
 ) -> FastAPI:
     token = clean_token(telegram_token or "")
     allowed_chat = (telegram_chat_id or "").strip()
@@ -73,6 +75,7 @@ def create_app(
     app.state.store = store
     app.state.telegram_token = token
     app.state.telegram_chat_id = allowed_chat
+    app.state.interpreter = interpreter
 
     def get_store(request: Request) -> Store:
         return request.app.state.store
@@ -95,6 +98,7 @@ def create_app(
             message=msg,
             ok=ok == "1",
             bot_status=_bot_status(request),
+            llm_status=provider_label(),
         )
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
@@ -137,6 +141,15 @@ def create_app(
             return _redirect(str(exc.detail), ok=False)
         return _redirect(_describe(saved), ok=saved.status is not OrderStatus.REJECTED)
 
+    @app.post("/assist")
+    async def assist(request: Request, current: Store = Depends(get_store)):
+        form = await request.form()
+        phrase = str(form.get("phrase", "")).strip()
+        if not phrase:
+            return _redirect("Напишите фразу", ok=False)
+        text, ok = answer(current, phrase, request.app.state.interpreter)
+        return _redirect(text, ok=ok)
+
     @app.post("/orders/{order_id}/ship", response_model=OrderOut)
     def ship_order(order_id: str, current: Store = Depends(get_store)) -> OrderOut:
         return dump_order(_ship(current, order_id))
@@ -167,10 +180,10 @@ def create_app(
             send_message(token, int(chat_id), "Этот бот отвечает только владельцу.")
             return {"ok": True}
         text = str(message.get("text") or "")
-        answer = reply_to(request.app.state.store, text)
+        reply, _ok = answer(request.app.state.store, text, request.app.state.interpreter)
         if text.startswith("/start"):
-            answer = f"{answer}\nВаш chat id: {chat_id}"
-        send_message(token, int(chat_id), answer)
+            reply = f"{reply}\nВаш chat id: {chat_id}"
+        send_message(token, int(chat_id), reply)
         return {"ok": True}
 
     return app

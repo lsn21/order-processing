@@ -14,8 +14,10 @@ def render_home(
     message: str = "",
     ok: bool = True,
     bot_status: str = "",
+    llm_status: str = "",
 ) -> str:
     bot_line = f"<p class='lead'>Telegram: {escape(bot_status)}</p>" if bot_status else ""
+    llm_line = f"<p class='lead'>LLM: {escape(llm_status)}</p>" if llm_status else ""
     banner = ""
     if message:
         kind = "ok" if ok else "err"
@@ -93,7 +95,7 @@ def render_home(
     td.num, th.num {{ text-align: right; white-space: nowrap; }}
     form.order {{ display: grid; gap: 10px; }}
     label {{ display: grid; gap: 4px; font-size: 0.92rem; }}
-    input[type="text"] {{
+    input[type="text"], textarea {{
       width: 100%;
       padding: 8px 10px;
       border: 1px solid var(--line);
@@ -101,6 +103,7 @@ def render_home(
       font: inherit;
       background: #fff;
     }}
+    textarea {{ min-height: 72px; }}
     .pair {{ display: grid; grid-template-columns: 1fr 120px; gap: 8px; }}
     .check {{ display: flex; gap: 8px; align-items: center; }}
     button {{
@@ -137,6 +140,7 @@ def render_home(
     <h1>Обработка заказов</h1>
     <p class="lead">Проверка покупателя, резерв товара, скидка от 5&nbsp;000&nbsp;₽ и отгрузка.</p>
     {bot_line}
+    {llm_line}
     {banner}
     <section>
       <h2>Склад</h2>
@@ -150,6 +154,15 @@ def render_home(
         </tbody>
       </table>
       </div>
+    </section>
+    <section>
+      <h2>Своими словами</h2>
+      <form class="order" method="post" action="/assist">
+        <label>Фраза
+          <textarea name="phrase" maxlength="500" placeholder="Петрова берёт две клавиатуры, номер B-20"></textarea>
+        </label>
+        <div><button type="submit">Понять и выполнить</button></div>
+      </form>
     </section>
     <section>
       <h2>Новый заказ</h2>
