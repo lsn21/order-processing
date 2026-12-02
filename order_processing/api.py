@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 from order_processing.page import render_home
 from order_processing.processor import Order, OrderItem, OrderStatus
 from order_processing.store import DuplicateOrder, OrderNotFound, Store
+from order_processing.telegram_bot import register_webhook, reply_to, send_message, webhook_secret
 
 
 class ItemIn(BaseModel):
@@ -41,14 +43,28 @@ class OrderOut(BaseModel):
     items: list[ItemIn]
 
 
-def create_app(store: Store) -> FastAPI:
+def create_app(
+    store: Store,
+    telegram_token: str | None = None,
+    telegram_chat_id: str | None = None,
+) -> FastAPI:
+    token = (telegram_token or "").strip()
+    allowed_chat = (telegram_chat_id or "").strip()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if token:
+            try:
+                register_webhook(token)
+            except RuntimeError as exc:
+                logging.getLogger(__name__).error("%s", exc)
         yield
         store.close()
 
     app = FastAPI(title="Обработка заказов", lifespan=lifespan)
     app.state.store = store
+    app.state.telegram_token = token
+    app.state.telegram_chat_id = allowed_chat
 
     def get_store(request: Request) -> Store:
         return request.app.state.store
@@ -119,6 +135,29 @@ def create_app(store: Store) -> FastAPI:
             return _redirect(str(exc.detail), ok=False)
         shipped = order.status is OrderStatus.SHIPPED
         return _redirect(_describe(order), ok=shipped)
+
+    @app.post("/telegram/webhook")
+    async def telegram_webhook(request: Request) -> dict[str, bool]:
+        if not token:
+            raise HTTPException(status_code=404, detail="бот не подключён")
+        secret = request.headers.get("x-telegram-bot-api-secret-token", "")
+        if secret != webhook_secret(token):
+            raise HTTPException(status_code=403, detail="чужой запрос")
+        update = await request.json()
+        message = update.get("message") or {}
+        chat = message.get("chat") or {}
+        chat_id = chat.get("id")
+        if chat_id is None:
+            return {"ok": True}
+        if allowed_chat and str(chat_id) != allowed_chat:
+            send_message(token, int(chat_id), "Этот бот отвечает только владельцу.")
+            return {"ok": True}
+        text = str(message.get("text") or "")
+        answer = reply_to(request.app.state.store, text)
+        if text.startswith("/start"):
+            answer = f"{answer}\nВаш chat id: {chat_id}"
+        send_message(token, int(chat_id), answer)
+        return {"ok": True}
 
     return app
 

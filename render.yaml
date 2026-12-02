@@ -11,3 +11,5 @@ services:
         value: "3.12.11"
       - key: DATABASE_URL
         sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
